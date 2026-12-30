@@ -26,9 +26,15 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq clang lld qemu-system-misc
 
-      - name: Run 32/32 pure-Dit security & honeypot assertions
+      - name: Run 50/50 pure-Dit DitShield v0.2 assertions
         working-directory: DitShield
         run: ./ditshield test
+
+      - name: Smoke-test offline threat hunter
+        working-directory: DitShield
+        run: |
+          printf '{"src":"10.0.2.99","kind":"port_scan","port":23,"syscall":120,"score":65}\n' \
+            | ./ditshield hunter | grep -q '"requires_human_approval": true'
 
       - name: Build bare-metal RV32 image & verify live in QEMU
         working-directory: DitShield

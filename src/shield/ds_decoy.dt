@@ -1,0 +1,20 @@
+# DitShield / src/shield/ds_decoy.dt
+# Pure-Dit polymorphic pre-compiled decoy engine (no_std)
+# Deterministically rotates honeypot persona, tarpit delay, and fake HTTP status with zero runtime LLM.
+# Layout (5 slots): [0]=seed, [1]=template_id, [2]=tarpit_ms, [3]=fake_status, [4]=served_count
+# Function IDs: f40..f44
+
+# f40: ds_decoy_new(seed) -> allocates 5-slot decoy state initialized deterministically
+f40 i>i S L1 H#5 S [ 1 0 S [ + 1 #1 #0 S [ + 1 #2 #50 S [ + 1 #3 #200 S [ + 1 #4 #0 1
+
+# f41: ds_decoy_rotate(decoy, session_id) -> rotates template_id (0..7), tarpit_ms (50..400), fake_status (200/401/404)
+f41 ii>i S L2 & + + * ] 0 #31 * 1 #17 #13 #2147483647 S L3 % / 2 #8 #3 S [ + 0 #1 % 2 #8 S [ + 0 #2 + #50 % 2 #351 S [ + 0 #3 ~ = 3 #0 #200 ~ = 3 #1 #401 #404 ] + 0 #1
+
+# f42: ds_decoy_serve(decoy) -> increments served_count and returns fake_status
+f42 i>i S [ + 0 #4 + ] + 0 #4 #1 ] + 0 #3
+
+# f43: ds_decoy_tarpit(decoy) -> returns current tarpit_ms (50..400)
+f43 i>i ] + 0 #2
+
+# f44: ds_decoy_template(decoy) -> returns current template_id (0..7)
+f44 i>i ] + 0 #1

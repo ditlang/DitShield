@@ -23,6 +23,9 @@ cat "$ROOT/src/shield/ds_policy.dt" \
     "$ROOT/src/shield/ds_anomaly.dt" \
     "$ROOT/src/shield/ds_honeypot.dt" \
     "$ROOT/src/shield/ds_net_guard.dt" \
+    "$ROOT/src/shield/ds_decoy.dt" \
+    "$ROOT/src/shield/ds_ephemeral.dt" \
+    "$ROOT/src/shield/ds_ditp_gate.dt" \
   | grep -vE '^\s*(#|$)' > "$COMBINED"
 
 "$DITC" < "$COMBINED" > "$RAW_LL"

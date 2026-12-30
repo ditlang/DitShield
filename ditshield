@@ -15,10 +15,15 @@ case "$cmd" in
     [[ -f "$ROOT/build/ditshield-rv32.elf" ]] || "$ROOT/tools/build_shield_riscv.sh"
     timeout 6 qemu-system-riscv32 -machine virt -nographic -bios none -kernel "$ROOT/build/ditshield-rv32.elf" || true
     ;;
+  hunter)
+    shift
+    python3 "$ROOT/tools/ditshield_hunter.py" "$@"
+    ;;
   info)
     cat <<'EOF'
-DitShield v0.1.0 (KB-scale bare-metal AI-guarded security & honeypot appliance)
-Language : pure Dit (4 modules: ds_policy, ds_anomaly, ds_honeypot, ds_net_guard)
+DitShield v0.2.0 (KB-scale bare-metal AI-guarded security & deception appliance)
+Language : pure Dit (7 modules: ds_policy, ds_anomaly, ds_honeypot, ds_net_guard, ds_decoy, ds_ephemeral, ds_ditp_gate)
+Tools    : test (50/50 assertions), build, run (QEMU RV32), hunter (offline threat hunter)
 Target   : RISC-V 32 (QEMU virt live-verified; physical silicon pending)
 License  : MIT OR Apache-2.0
 EOF
@@ -26,10 +31,11 @@ EOF
   help|*)
     cat <<'EOF'
 Usage: ./ditshield <command>
-  test   Run 32/32 pure-Dit security & honeypot assertions
-  build  Build bare-metal RV32 image (build/ditshield-rv32.elf)
-  run    Boot DitShield live in QEMU RISC-V 32
-  info   Print DitShield summary
+  test               Run 50/50 pure-Dit security, decoy, ephemeral & DITP gate assertions
+  build              Build bare-metal RV32 image (build/ditshield-rv32.elf)
+  run                Boot DitShield live in QEMU RISC-V 32
+  hunter [args...]   Run offline threat hunter telemetry analyzer (human-reviewed proposal)
+  info               Print DitShield summary
 EOF
     ;;
 esac

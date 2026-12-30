@@ -1,0 +1,21 @@
+# DitShield / src/shield/ds_ditp_gate.dt
+# Proof-carrying DITP header & static effect-lock load-time gate (pure Dit, no_std)
+# Effect bitmask: 1=@i (console), 2=@f (filesystem), 4=@t (clock), 8=@n (network)
+# True 'DITP' big-endian magic: 0x44495450 = 1145656400
+# Function IDs: f60..f64
+
+# f60: ds_gate_magic(magic) -> 1 if magic == 0x44495450 ('DITP' BE), else 0
+f60 i>i ~ = 0 #1145656400 #1 #0
+
+# f61: ds_gate_effect_ok(declared_eff, allowed_eff) -> 1 if declared_eff >= 0 and subset of allowed_eff, else 0
+# Blocks any undeclared or forbidden effect bit (@i=1, @f=2, @t=4, @n=8).
+f61 ii>i ~ < 0 #0 #0 ~ = & 0 1 0 #1 #0
+
+# f62: ds_gate_mem_ok(code_kb, ram_kb, limit_kb) -> 1 if non-negative and code_kb + ram_kb <= limit_kb, else 0
+f62 iii>i ~ < 0 #0 #0 ~ < 1 #0 #0 ~ < 2 #0 #0 ~ > 1 2 #0 ~ > 0 - 2 1 #0 #1
+
+# f63: ds_gate_checksum_ok(crc_actual, crc_expected) -> 1 if equal, else 0
+f63 ii>i ~ = 0 1 #1 #0
+
+# f64: ds_gate_admit(magic, eff_ok, mem_ok, crc_ok) -> 1 only if all 4 admission checks pass, else 0
+f64 iiii>i ~ ! 0 #1145656400 #0 ~ ! 1 #1 #0 ~ ! 2 #1 #0 ~ ! 3 #1 #0 #1
