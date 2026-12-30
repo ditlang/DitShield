@@ -1,0 +1,70 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version tag (e.g. v0.3.0)"
+        required: false
+        default: "v0.3.0"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout DitShield
+        uses: actions/checkout@v4
+        with:
+          path: DitShield
+
+      - name: Checkout Dit compiler
+        uses: actions/checkout@v4
+        with:
+          repository: ditlang/Dit
+          path: Dit
+
+      - name: Install toolchain
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq clang lld qemu-system-misc
+
+      - name: Run tests & policy validator self-test
+        working-directory: DitShield
+        run: |
+          ./ditshield test
+          ./ditshield crypto-rfc
+          python3 tools/validate_policy.py --self-test
+
+      - name: Build SDK & bare-metal RV32 images
+        working-directory: DitShield
+        run: |
+          ./ditshield sdk
+          ./ditshield build
+          ./ditshield build-net
+          ./ditshield build-sv32
+
+      - name: Package release archive & SHA-256 checksums
+        working-directory: DitShield
+        env:
+          INPUT_VERSION: ${{ github.event.inputs.version }}
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            VERSION="${GITHUB_REF_NAME}"
+          else
+            VERSION="${INPUT_VERSION:-v0.3.0}"
+          fi
+          VERSION="${VERSION}" ./tools/build_release.sh
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            DitShield/build/release/ditshield-*.tar.gz
+            DitShield/build/release/SHA256SUMS.txt

@@ -36,8 +36,12 @@ clang -shared -o "$SHARED_LIB" "$OBJ"
 cp "$ROOT/sdk/c/ditshield_sdk.h" "$OUT/ditshield_sdk.h"
 
 # Compile & run C SDK example against libditshield.a
-clang -O2 -I"$OUT" "$ROOT/sdk/c/example.c" "$STATIC_LIB" -o "$OUT/example_c"
+clang -O2 -pthread -I"$OUT" "$ROOT/sdk/c/example.c" "$STATIC_LIB" -o "$OUT/example_c"
 "$OUT/example_c"
+
+# Compile & run C SDK hardening + thread-safety tests against libditshield.a
+clang -O2 -pthread -I"$OUT" "$ROOT/sdk/c/test_thread_safety.c" "$STATIC_LIB" -o "$OUT/test_thread_safety"
+"$OUT/test_thread_safety"
 
 echo "[ok] SDK built in $OUT:"
 ls -lh "$OUT/ditshield_sdk.h" "$STATIC_LIB" "$SHARED_LIB"

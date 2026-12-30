@@ -10,7 +10,25 @@
  *   ds_ditp_gate (f60..f64).
  */
 
+#include <inttypes.h>
+#include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
+
+#if (defined(__unix__) || defined(__APPLE__)) && !defined(DITSHIELD_NO_THREADS)
+#include <pthread.h>
+#define DITSHIELD_USE_THREADS 1
+#else
+#define DITSHIELD_USE_THREADS 0
+#endif
+
+#if DITSHIELD_USE_THREADS
+#define DITSHIELD_LOCK(ds) do { if ((ds)->lock_initialized) pthread_mutex_lock(&(ds)->lock); } while (0)
+#define DITSHIELD_UNLOCK(ds) do { if ((ds)->lock_initialized) pthread_mutex_unlock(&(ds)->lock); } while (0)
+#else
+#define DITSHIELD_LOCK(ds) ((void)0)
+#define DITSHIELD_UNLOCK(ds) ((void)0)
+#endif
 
 #ifdef __cplusplus
 extern "C" {
@@ -70,6 +88,9 @@ extern int32_t dit_f64(int32_t magic, int32_t eff_ok, int32_t mem_ok, int32_t cr
 #define DITSHIELD_EFF_NET   8
 #define DITSHIELD_DITP_MAGIC 1145656400 /* 'DITP' BE (0x44495450) */
 
+/* Overflow-safe upper bound for weighted anomaly scorer inputs (max weight = 25) */
+#define DITSHIELD_MAX_ANOMALY_INPUT 1000
+
 typedef struct {
     int32_t warn_thresh;          /* Default: 40 (divert to honeypot) */
     int32_t block_thresh;         /* Default: 85 (hard drop) */
@@ -81,6 +102,9 @@ typedef struct {
     int32_t mem_limit_kb;         /* Default: 64 */
     int32_t decoy_seed;           /* Default: 42 */
     int32_t enable_honeypot;      /* Default: 1 (0 = drop suspicious instead of diverting) */
+    int32_t monitor_only;         /* Default: 0 (1 = shadow mode: return ALLOW, record would_verdict) */
+    int32_t fail_open;            /* Default: 1 (safe fallback flag on invalid args) */
+    int32_t window_max_requests;  /* Default: 10000 (bounded window auto-reset hint) */
 } DitShieldConfig;
 
 typedef struct {
@@ -89,6 +113,16 @@ typedef struct {
     int32_t decoy_handle;
     int32_t sandbox_handle;
     int32_t last_score;
+    uint64_t total_requests;
+    uint64_t allowed_count;
+    uint64_t honeypot_count;
+    uint64_t dropped_count;
+    uint64_t shadow_flagged_count;
+    uint64_t window_requests;
+#if DITSHIELD_USE_THREADS
+    pthread_mutex_t lock;
+    int32_t lock_initialized;
+#endif
 } DitShield;
 
 typedef struct {
@@ -111,7 +145,18 @@ typedef struct {
     int32_t decoy_status;   /* fake HTTP status (200/401/404) when HONEYPOT */
     int32_t decoy_tarpit_ms;/* tarpit delay hint when HONEYPOT */
     int32_t decoy_template; /* rotated template id (0..7) when HONEYPOT */
+    int32_t would_verdict;  /* verdict that would have triggered (inspect in monitor_only mode) */
 } DitShieldResult;
+
+static inline int32_t ditshield_clamp_i32(int32_t val, int32_t min_val, int32_t max_val) {
+    if (val < min_val) return min_val;
+    if (val > max_val) return max_val;
+    return val;
+}
+
+static inline int32_t ditshield_clamp_nonneg(int32_t val, int32_t max_val) {
+    return ditshield_clamp_i32(val, 0, max_val);
+}
 
 static inline DitShieldConfig ditshield_default_config(void) {
     DitShieldConfig c;
@@ -125,15 +170,73 @@ static inline DitShieldConfig ditshield_default_config(void) {
     c.mem_limit_kb = 64;
     c.decoy_seed = 42;
     c.enable_honeypot = 1;
+    c.monitor_only = 0;
+    c.fail_open = 1;
+    c.window_max_requests = 10000;
     return c;
 }
 
 static inline void ditshield_init(DitShield *ds, const DitShieldConfig *cfg) {
+    if (!ds) return;
     ds->cfg = cfg ? *cfg : ditshield_default_config();
-    ds->hp_handle = dit_f20(ds->cfg.max_traps);
+    ds->hp_handle = dit_f20(ditshield_clamp_nonneg(ds->cfg.max_traps, DITSHIELD_MAX_ANOMALY_INPUT));
     ds->decoy_handle = dit_f40(ds->cfg.decoy_seed);
-    ds->sandbox_handle = dit_f50(ds->cfg.max_reqs_per_sandbox);
+    ds->sandbox_handle = dit_f50(ditshield_clamp_nonneg(ds->cfg.max_reqs_per_sandbox, 1000000));
     ds->last_score = 0;
+    ds->total_requests = 0;
+    ds->allowed_count = 0;
+    ds->honeypot_count = 0;
+    ds->dropped_count = 0;
+    ds->shadow_flagged_count = 0;
+    ds->window_requests = 0;
+#if DITSHIELD_USE_THREADS
+    if (pthread_mutex_init(&ds->lock, NULL) == 0) {
+        ds->lock_initialized = 1;
+    } else {
+        ds->lock_initialized = 0;
+    }
+#endif
+}
+
+static inline void ditshield_destroy(DitShield *ds) {
+    if (!ds) return;
+#if DITSHIELD_USE_THREADS
+    if (ds->lock_initialized) {
+        pthread_mutex_destroy(&ds->lock);
+        ds->lock_initialized = 0;
+    }
+#endif
+}
+
+static inline void ditshield_reset_window(DitShield *ds) {
+    if (!ds) return;
+    DITSHIELD_LOCK(ds);
+    ds->window_requests = 0;
+    DITSHIELD_UNLOCK(ds);
+}
+
+static inline int ditshield_metrics_json(DitShield *ds, char *buf, size_t buf_len) {
+    if (!ds || !buf || buf_len == 0) {
+        return -1;
+    }
+    DITSHIELD_LOCK(ds);
+    uint64_t total = ds->total_requests;
+    uint64_t allow = ds->allowed_count;
+    uint64_t honeypot = ds->honeypot_count;
+    uint64_t drop = ds->dropped_count;
+    uint64_t shadow = ds->shadow_flagged_count;
+    DITSHIELD_UNLOCK(ds);
+    return snprintf(
+        buf,
+        buf_len,
+        "{\"total\":%" PRIu64 ",\"allow\":%" PRIu64 ",\"honeypot\":%" PRIu64
+        ",\"drop\":%" PRIu64 ",\"shadow_flagged\":%" PRIu64 "}",
+        total,
+        allow,
+        honeypot,
+        drop,
+        shadow
+    );
 }
 
 static inline DitShieldResult ditshield_check_api(DitShield *ds, const DitShieldRequest *req) {
@@ -143,37 +246,79 @@ static inline DitShieldResult ditshield_check_api(DitShield *ds, const DitShield
     res.decoy_status = 0;
     res.decoy_tarpit_ms = 0;
     res.decoy_template = 0;
+    res.would_verdict = DITSHIELD_ALLOW;
+
+    if (!ds || !req) {
+        if (ds) {
+            DITSHIELD_LOCK(ds);
+            int32_t fail_open = ds->cfg.fail_open;
+            DITSHIELD_UNLOCK(ds);
+            if (!fail_open) {
+                res.verdict = DITSHIELD_DROP;
+                res.would_verdict = DITSHIELD_DROP;
+            }
+        }
+        return res;
+    }
+
+    int32_t bad_ecall   = ditshield_clamp_nonneg(req->bad_ecall, DITSHIELD_MAX_ANOMALY_INPUT);
+    int32_t port_probes = ditshield_clamp_nonneg(req->port_probes, DITSHIELD_MAX_ANOMALY_INPUT);
+    int32_t net_burst   = ditshield_clamp_nonneg(req->net_burst, DITSHIELD_MAX_ANOMALY_INPUT);
+    int32_t auth_fails  = ditshield_clamp_nonneg(req->auth_fails, DITSHIELD_MAX_ANOMALY_INPUT);
+
+    DITSHIELD_LOCK(ds);
+
+    if (ds->cfg.window_max_requests > 0 &&
+        ds->window_requests >= (uint64_t)ds->cfg.window_max_requests) {
+        ds->window_requests = 0;
+    }
+    ds->window_requests++;
+    ds->total_requests++;
 
     int32_t sc_ok   = dit_f1(req->syscall_id, req->ring_mode, req->cap_mask);
     int32_t port_ok = dit_f2(req->port, ds->cfg.port_allow_mask);
     int32_t rate_ok = dit_f3(req->req_count, ds->cfg.max_rate_per_window);
-    int32_t score   = dit_f11(req->bad_ecall, req->port_probes, req->net_burst, req->auth_fails);
+    int32_t score   = dit_f11(bad_ecall, port_probes, net_burst, auth_fails);
     int32_t cls     = dit_f12(score, ds->cfg.warn_thresh, ds->cfg.block_thresh);
 
     ds->last_score = dit_f14(ds->last_score, score);
     res.score = score;
 
+    int32_t verdict = DITSHIELD_ALLOW;
     if (!sc_ok || !port_ok || !rate_ok || cls == 2) {
         dit_f23(ds->hp_handle);
-        res.verdict = DITSHIELD_DROP;
-        return res;
-    }
-
-    if (cls == 1) {
+        verdict = DITSHIELD_DROP;
+    } else if (cls == 1) {
         if (!ds->cfg.enable_honeypot) {
             dit_f23(ds->hp_handle);
-            res.verdict = DITSHIELD_DROP;
-            return res;
+            verdict = DITSHIELD_DROP;
+        } else {
+            dit_f21(ds->hp_handle, req->attacker_sig);
+            dit_f41(ds->decoy_handle, req->session_id);
+            verdict = DITSHIELD_HONEYPOT;
+            res.decoy_status = dit_f42(ds->decoy_handle);
+            res.decoy_tarpit_ms = dit_f43(ds->decoy_handle);
+            res.decoy_template = dit_f44(ds->decoy_handle);
         }
-        dit_f21(ds->hp_handle, req->attacker_sig);
-        dit_f41(ds->decoy_handle, req->session_id);
-        res.verdict = DITSHIELD_HONEYPOT;
-        res.decoy_status = dit_f42(ds->decoy_handle);
-        res.decoy_tarpit_ms = dit_f43(ds->decoy_handle);
-        res.decoy_template = dit_f44(ds->decoy_handle);
-        return res;
     }
 
+    res.would_verdict = verdict;
+    if (ds->cfg.monitor_only && verdict != DITSHIELD_ALLOW) {
+        res.verdict = DITSHIELD_ALLOW;
+        ds->shadow_flagged_count++;
+        ds->allowed_count++;
+    } else {
+        res.verdict = verdict;
+        if (verdict == DITSHIELD_ALLOW) {
+            ds->allowed_count++;
+        } else if (verdict == DITSHIELD_HONEYPOT) {
+            ds->honeypot_count++;
+        } else {
+            ds->dropped_count++;
+        }
+    }
+
+    DITSHIELD_UNLOCK(ds);
     return res;
 }
 
@@ -186,26 +331,52 @@ static inline int32_t ditshield_check_package(
     int32_t crc_actual,
     int32_t crc_expected
 ) {
-    int32_t eff_ok = dit_f61(declared_eff, ds->cfg.allowed_effects);
-    int32_t mem_ok = dit_f62(code_kb, ram_kb, ds->cfg.mem_limit_kb);
+    if (!ds) return 0;
+    DitShield *mds = (DitShield *)ds;
+    int32_t safe_code_kb = ditshield_clamp_nonneg(code_kb, 1000000);
+    int32_t safe_ram_kb = ditshield_clamp_nonneg(ram_kb, 1000000);
+    DITSHIELD_LOCK(mds);
+    int32_t eff_ok = dit_f61(declared_eff, mds->cfg.allowed_effects);
+    int32_t mem_ok = dit_f62(safe_code_kb, safe_ram_kb, mds->cfg.mem_limit_kb);
     int32_t crc_ok = dit_f63(crc_actual, crc_expected);
-    return dit_f64(magic, eff_ok, mem_ok, crc_ok);
+    int32_t ok = dit_f64(magic, eff_ok, mem_ok, crc_ok);
+    DITSHIELD_UNLOCK(mds);
+    return ok;
 }
 
 static inline int32_t ditshield_sandbox_exec(DitShield *ds, int32_t bytes_written) {
-    return dit_f51(ds->sandbox_handle, bytes_written);
+    if (!ds) return 0;
+    int32_t safe_bytes = ditshield_clamp_nonneg(bytes_written, 1073741824);
+    DITSHIELD_LOCK(ds);
+    int32_t rc = dit_f51(ds->sandbox_handle, safe_bytes);
+    DITSHIELD_UNLOCK(ds);
+    return rc;
 }
 
 static inline int32_t ditshield_sandbox_wipe(DitShield *ds) {
-    return dit_f52(ds->sandbox_handle);
+    if (!ds) return 0;
+    DITSHIELD_LOCK(ds);
+    int32_t rc = dit_f52(ds->sandbox_handle);
+    DITSHIELD_UNLOCK(ds);
+    return rc;
 }
 
 static inline int32_t ditshield_sandbox_clean(const DitShield *ds) {
-    return dit_f53(ds->sandbox_handle);
+    if (!ds) return 0;
+    DitShield *mds = (DitShield *)ds;
+    DITSHIELD_LOCK(mds);
+    int32_t rc = dit_f53(mds->sandbox_handle);
+    DITSHIELD_UNLOCK(mds);
+    return rc;
 }
 
 static inline int32_t ditshield_honeypot_diverted(const DitShield *ds) {
-    return dit_f24(ds->hp_handle);
+    if (!ds) return 0;
+    DitShield *mds = (DitShield *)ds;
+    DITSHIELD_LOCK(mds);
+    int32_t rc = dit_f24(mds->hp_handle);
+    DITSHIELD_UNLOCK(mds);
+    return rc;
 }
 
 #ifdef __cplusplus

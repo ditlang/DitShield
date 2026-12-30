@@ -53,7 +53,16 @@ int main(void) {
     assert(ditshield_check_package(&ds, DITSHIELD_DITP_MAGIC, DITSHIELD_EFF_FS, 16, 16, 123, 123) == 0);
     printf("[ok] proof-carrying DITP gate (allow IO, block undeclared FS)\n");
 
+    /* 7. Observability metrics JSON + cleanup */
+    assert(r1.would_verdict == DITSHIELD_ALLOW);
+    assert(r2.would_verdict == DITSHIELD_HONEYPOT);
+    assert(r3.would_verdict == DITSHIELD_DROP);
+    char metrics_buf[256];
+    assert(ditshield_metrics_json(&ds, metrics_buf, sizeof(metrics_buf)) > 0);
+    printf("[ok] metrics=%s\n", metrics_buf);
+
     printf("ok: DitShield C SDK example passed (honeypot_diverted=%d)\n",
            ditshield_honeypot_diverted(&ds));
+    ditshield_destroy(&ds);
     return 0;
 }

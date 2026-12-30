@@ -220,6 +220,8 @@ Never let an LLM mutate kernel code in real time. Feed sanitized telemetry logs 
 - [`docs/OFFLINE_THREAT_HUNTER.md`](docs/OFFLINE_THREAT_HUNTER.md)
 - [`docs/CRYPTO_RFC_VECTORS.md`](docs/CRYPTO_RFC_VECTORS.md)
 - [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md)
+- [`docs/REAL_TRAFFIC_BENCH.md`](docs/REAL_TRAFFIC_BENCH.md)
+- [`docs/PRODUCTION_CHECKLIST.md`](docs/PRODUCTION_CHECKLIST.md)
 
 ## Ditlang Ecosystem
 
