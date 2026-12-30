@@ -38,6 +38,10 @@ case "$cmd" in
   bench)
     "$ROOT/tools/bench_shield.sh"
     ;;
+  sdk)
+    "$ROOT/tools/build_sdk.sh"
+    python3 "$ROOT/sdk/python/example.py"
+    ;;
   hunter)
     shift
     python3 "$ROOT/tools/ditshield_hunter.py" "$@"
@@ -47,7 +51,8 @@ case "$cmd" in
 DitShield v0.3.0 (KB-scale bare-metal AI-guarded security & deception appliance)
 Language : pure Dit (7 modules: ds_policy, ds_anomaly, ds_honeypot, ds_net_guard, ds_decoy, ds_ephemeral, ds_ditp_gate)
 Images   : ditshield-rv32.elf (11K), ditshield-net-rv32.elf (12.5K), ditshield-sv32-rv32.elf (7.9K)
-Tools    : test (50/50), crypto-rfc (FIPS/RFC), bench (FPR/TPR/ns), hunter (offline)
+SDKs     : C/C++ (sdk/c/ditshield_sdk.h + libditshield.a) & Python (sdk/python/ditshield_sdk.py + libditshield.so)
+Tools    : test (50/50), sdk, crypto-rfc (FIPS/RFC), bench (FPR/TPR/ns), hunter (offline)
 Target   : RISC-V 32 (QEMU virt live-verified; physical silicon pending)
 License  : MIT OR Apache-2.0
 EOF

@@ -67,6 +67,7 @@ cd DitShield
 chmod +x ditshield tools/*.sh tools/ditshield_hunter.py tools/ditshield_crypto_rfc.py
 
 ./ditshield test         # 50/50 pure-Dit assertions across all 7 modules
+./ditshield sdk          # builds C/C++ (.a/.so/.h) & Python SDKs + runs examples
 ./ditshield crypto-rfc   # FIPS 180-4 SHA-256, RFC 4231 HMAC & RFC 8448 HKDF vectors
 ./ditshield bench        # 200,000-request FPR/TPR/latency micro-benchmark
 ./ditshield build        # builds build/ditshield-rv32.elf (~11 KB)
@@ -105,26 +106,39 @@ qemu-system-riscv32 -machine virt -nographic -bios none \
 
 > **Note:** `shield_net_start.S` currently implements live ARP + IPv4/ICMP filtering and honeypot diversion on QEMU SLIRP. Full stateful TCP/TLS proxy forwarding is on the roadmap below.
 
-### Pattern 3 — Embed the Pure-Dit Decision Engine Directly in Your API Gateway
-Compile the 7 pure-Dit modules to LLVM IR (`ditc`) and link them into your C/Rust/Go/Nginx/Envoy sidecar to pre-filter abusive API hits in **~42 ns** before requests hit your JSON parser, database, or LLM backend:
+### Pattern 3 — Embeddable SDK (C/C++ & Python, Just Import & Configure)
+Build once with `./ditshield sdk` to generate `build/sdk/ditshield_sdk.h`, `build/sdk/libditshield.a` (`11 KB`), and `build/sdk/libditshield.so` (`17 KB`). Sensible defaults work out of the box, with full overrides via `DitShieldConfig` (`warn_thresh`, `block_thresh`, `max_rate_per_window`, `max_traps`, `max_reqs_per_sandbox`, `port_allow_mask`, `allowed_effects`, `mem_limit_kb`, `decoy_seed`, `enable_honeypot`).
 
-```bash
-# See tools/bench_shield.sh for a complete working C integration example
-./tools/bench_shield.sh
-```
-
+**C / C++ ([`sdk/c/ditshield_sdk.h`](sdk/c/ditshield_sdk.h)):**
 ```c
-// Example fast-path call against compiled pure-Dit DitShield engine
-int ok    = dit_f1(syscall_id, /*ring=*/0, /*cap=*/1);
-int port  = dit_f2(dst_port, /*allow_mask=*/1);
-int rate  = dit_f3(req_count, max_per_window);
-int score = dit_f11(bad_ecall, port_probes, net_burst, auth_fails);
-int cls   = dit_f12(score, /*warn=*/40, /*block=*/85);
+#include "ditshield_sdk.h"
 
-if (!ok || !port || !rate || cls == 2) return DROP;
-if (cls == 1) { dit_f21(hp, attacker_sig); return dit_f42(decoy); } // fake 200/401/404
-return FORWARD_TO_ORIGIN;
+DitShieldConfig cfg = ditshield_default_config();
+cfg.max_rate_per_window = 200; // optional override
+cfg.enable_honeypot = 1;       // 0 = hard drop suspicious requests
+
+DitShield ds;
+ditshield_init(&ds, &cfg);
+
+DitShieldRequest req = { .port = 443, .req_count = 12, .port_probes = 3, .session_id = 42 };
+DitShieldResult res = ditshield_check_api(&ds, &req);
+if (res.verdict == DITSHIELD_DROP) return 403;
+if (res.verdict == DITSHIELD_HONEYPOT) return res.decoy_status; // fake 200/401/404 + tarpit_ms
 ```
+
+**Python ([`sdk/python/ditshield_sdk.py`](sdk/python/ditshield_sdk.py), zero dependencies via `ctypes`):**
+```python
+from sdk.python.ditshield_sdk import ALLOW, HONEYPOT, DROP, DitShield, DitShieldConfig
+
+shield = DitShield(DitShieldConfig(max_rate_per_window=200, enable_honeypot=True))
+res = shield.check_api(port=443, req_count=12, port_probes=3, session_id=42)
+if res.verdict == DROP:
+    return 403
+if res.verdict == HONEYPOT:
+    return res.decoy_status  # decoy_tarpit_ms & decoy_template also available
+```
+
+Runnable examples: [`sdk/c/example.c`](sdk/c/example.c) and [`sdk/python/example.py`](sdk/python/example.py).
 
 ### Pattern 4 — Run the Safe Offline Threat Hunter Loop
 Never let an LLM mutate kernel code in real time. Feed sanitized telemetry logs into `ditshield hunter` to generate a **human-reviewable JSON policy proposal**:

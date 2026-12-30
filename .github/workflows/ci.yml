@@ -44,6 +44,10 @@ jobs:
         working-directory: DitShield
         run: ./ditshield bench
 
+      - name: Build & verify C + Python embeddable SDKs
+        working-directory: DitShield
+        run: ./ditshield sdk
+
       - name: Build bare-metal RV32 image & verify live in QEMU
         working-directory: DitShield
         run: |
