@@ -1,6 +1,6 @@
 # DitShield
 
-**KB-scale bare-metal AI-guarded security microkernel, polymorphic honeypot & ephemeral sandbox** written in pure [Dit](https://github.com/ditlang/Dit) — zero Linux, zero libc, zero mobile/UI bloat.
+**Lightweight bare-metal security microkernel, polymorphic honeypot & ephemeral sandbox** written in pure [Dit](https://github.com/ditlang/Dit) — zero Linux, zero libc, with embeddable SDKs for **9 languages**.
 
 [![Version](https://img.shields.io/badge/version-v0.3.0-0ea5e9)](#measured-benchmarks)
 [![Footprint](https://img.shields.io/badge/RV32_ELF-11_KB-22c55e)](#measured-benchmarks)
