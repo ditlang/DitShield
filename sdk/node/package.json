@@ -1,0 +1,18 @@
+{
+  "name": "@ditlang/ditshield-sdk",
+  "version": "0.3.0",
+  "description": "Embeddable Node.js / TypeScript SDK for the pure-Dit DitShield security microkernel",
+  "type": "module",
+  "main": "./ditshield.js",
+  "types": "./ditshield.d.ts",
+  "license": "MIT OR Apache-2.0",
+  "scripts": {
+    "example": "node example.js"
+  },
+  "peerDependencies": {
+    "koffi": "^2.9.0"
+  },
+  "peerDependenciesMeta": {
+    "koffi": { "optional": false }
+  }
+}

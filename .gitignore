@@ -5,3 +5,7 @@ build/
 
 __pycache__/
 *.pyc
+sdk/rust/target/
+sdk/csharp/bin/
+sdk/csharp/obj/
+sdk/node/node_modules/

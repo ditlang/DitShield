@@ -106,39 +106,50 @@ qemu-system-riscv32 -machine virt -nographic -bios none \
 
 > **Note:** `shield_net_start.S` currently implements live ARP + IPv4/ICMP filtering and honeypot diversion on QEMU SLIRP. Full stateful TCP/TLS proxy forwarding is on the roadmap below.
 
-### Pattern 3 — Embeddable SDK (C/C++ & Python, Just Import & Configure)
-Build once with `./ditshield sdk` to generate `build/sdk/ditshield_sdk.h`, `build/sdk/libditshield.a` (`11 KB`), and `build/sdk/libditshield.so` (`17 KB`). Sensible defaults work out of the box, with full overrides via `DitShieldConfig` (`warn_thresh`, `block_thresh`, `max_rate_per_window`, `max_traps`, `max_reqs_per_sandbox`, `port_allow_mask`, `allowed_effects`, `mem_limit_kb`, `decoy_seed`, `enable_honeypot`).
+### Pattern 3 — Embeddable SDKs (C/C++, Python, Go, Rust, PHP, Ruby, Java, C#, Node/TS)
+Build once with `./ditshield sdk` to generate `build/sdk/ditshield_sdk.h`, `build/sdk/libditshield.a` (`11 KB`), and `build/sdk/libditshield.so` (`17 KB`). Every SDK shares sensible defaults and full overrides via `DitShieldConfig` (`warn_thresh`, `block_thresh`, `max_rate_per_window`, `max_traps`, `max_reqs_per_sandbox`, `port_allow_mask`, `allowed_effects`, `mem_limit_kb`, `decoy_seed`, `enable_honeypot`).
 
-**C / C++ ([`sdk/c/ditshield_sdk.h`](sdk/c/ditshield_sdk.h)):**
-```c
-#include "ditshield_sdk.h"
+| Language | Path | Mechanism | Run Example |
+|---|---|---|---|
+| **C / C++** | [`sdk/c/ditshield_sdk.h`](sdk/c/ditshield_sdk.h) | Header-only + `libditshield.a` | `./ditshield sdk` |
+| **Python** | [`sdk/python/ditshield_sdk.py`](sdk/python/ditshield_sdk.py) | Stdlib `ctypes` (zero deps) | `python3 sdk/python/example.py` |
+| **Go** | [`sdk/go/ditshield.go`](sdk/go/ditshield.go) | `cgo` static `libditshield.a` | `go -C sdk/go run ./example` |
+| **Rust** | [`sdk/rust/src/lib.rs`](sdk/rust/src/lib.rs) | `extern "C"` static `libditshield.a` | `cargo run --manifest-path sdk/rust/Cargo.toml --example basic` |
+| **PHP 8** | [`sdk/php/DitShield.php`](sdk/php/DitShield.php) | Built-in `ext-ffi` (zero Composer deps) | `php -d ffi.enable=1 sdk/php/example.php` |
+| **Ruby** | [`sdk/ruby/ditshield_sdk.rb`](sdk/ruby/ditshield_sdk.rb) | Stdlib `Fiddle` (zero gem deps) | `ruby sdk/ruby/example.rb` |
+| **Java 21** | [`sdk/java/DitShield.java`](sdk/java/DitShield.java) | Panama FFM (`--enable-preview`) | `javac --enable-preview --release 21 -d build/sdk/java sdk/java/*.java && java --enable-preview --enable-native-access=ALL-UNNAMED -cp build/sdk/java Example` |
+| **C# / .NET** | [`sdk/csharp/DitShield.cs`](sdk/csharp/DitShield.cs) | P/Invoke `DllImport` | `LD_LIBRARY_PATH=$PWD/build/sdk dotnet run --project sdk/csharp/DitShieldExample.csproj` |
+| **Node.js / TS** | [`sdk/node/ditshield.js`](sdk/node/ditshield.js) | ESM + `.d.ts` via `koffi` | `npm i koffi && node sdk/node/example.js` |
 
-DitShieldConfig cfg = ditshield_default_config();
-cfg.max_rate_per_window = 200; // optional override
-cfg.enable_honeypot = 1;       // 0 = hard drop suspicious requests
-
-DitShield ds;
-ditshield_init(&ds, &cfg);
-
-DitShieldRequest req = { .port = 443, .req_count = 12, .port_probes = 3, .session_id = 42 };
-DitShieldResult res = ditshield_check_api(&ds, &req);
-if (res.verdict == DITSHIELD_DROP) return 403;
-if (res.verdict == DITSHIELD_HONEYPOT) return res.decoy_status; // fake 200/401/404 + tarpit_ms
+**Quick import (Go):**
+```go
+cfg := ditshield.DefaultConfig()
+cfg.MaxRatePerWindow = 200
+s := ditshield.New(&cfg)
+res := s.CheckAPI(ditshield.Request{Port: 443, ReqCount: 12, PortProbes: 3, SessionID: 42})
 ```
 
-**Python ([`sdk/python/ditshield_sdk.py`](sdk/python/ditshield_sdk.py), zero dependencies via `ctypes`):**
+**Quick import (Rust):**
+```rust
+let mut cfg = Config::default();
+cfg.max_rate_per_window = 200;
+let mut shield = DitShield::new(cfg);
+let res = shield.check_api(&Request { port: 443, req_count: 12, port_probes: 3, ..Default::default() });
+```
+
+**Quick import (PHP 8):**
+```php
+$shield = new DitShield(new DitShieldConfig(maxRatePerWindow: 200));
+$res = $shield->checkApi(port: 443, reqCount: 12, portProbes: 3, sessionId: 42);
+```
+
+**Quick import (Python):**
 ```python
 from sdk.python.ditshield_sdk import ALLOW, HONEYPOT, DROP, DitShield, DitShieldConfig
 
 shield = DitShield(DitShieldConfig(max_rate_per_window=200, enable_honeypot=True))
 res = shield.check_api(port=443, req_count=12, port_probes=3, session_id=42)
-if res.verdict == DROP:
-    return 403
-if res.verdict == HONEYPOT:
-    return res.decoy_status  # decoy_tarpit_ms & decoy_template also available
 ```
-
-Runnable examples: [`sdk/c/example.c`](sdk/c/example.c) and [`sdk/python/example.py`](sdk/python/example.py).
 
 ### Pattern 4 — Run the Safe Offline Threat Hunter Loop
 Never let an LLM mutate kernel code in real time. Feed sanitized telemetry logs into `ditshield hunter` to generate a **human-reviewable JSON policy proposal**:
