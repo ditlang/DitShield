@@ -36,6 +36,14 @@ jobs:
           printf '{"src":"10.0.2.99","kind":"port_scan","port":23,"syscall":120,"score":65}\n' \
             | ./ditshield hunter | grep -q '"requires_human_approval": true'
 
+      - name: Verify FIPS/RFC SHA-256, HMAC & HKDF vectors
+        working-directory: DitShield
+        run: ./ditshield crypto-rfc
+
+      - name: Run 200k-request decision engine benchmark
+        working-directory: DitShield
+        run: ./ditshield bench
+
       - name: Build bare-metal RV32 image & verify live in QEMU
         working-directory: DitShield
         run: |
@@ -45,3 +53,14 @@ jobs:
           grep -q "ATTACK_BLOCKED" build/qemu.log
           grep -q "UMODE_SYSCALL_DENY" build/qemu.log
           grep -q "DITSHIELD_READY" build/qemu.log
+
+      - name: Verify live VirtIO-Net RX/TX filter & per-session Sv32 isolation in QEMU
+        working-directory: DitShield
+        run: |
+          ./ditshield build-net
+          ./ditshield run-net | tee build/qemu_net.log
+          grep -q "PING_REPLY 10.0.2.2" build/qemu_net.log
+          grep -q "SHIELD_NET_READY" build/qemu_net.log
+          ./ditshield build-sv32
+          ./ditshield run-sv32 | tee build/qemu_sv32.log
+          grep -q "SHIELD_SV32_ISOLATION_VERIFIED" build/qemu_sv32.log

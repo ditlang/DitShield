@@ -15,15 +15,39 @@ case "$cmd" in
     [[ -f "$ROOT/build/ditshield-rv32.elf" ]] || "$ROOT/tools/build_shield_riscv.sh"
     timeout 6 qemu-system-riscv32 -machine virt -nographic -bios none -kernel "$ROOT/build/ditshield-rv32.elf" || true
     ;;
+  build-net)
+    "$ROOT/tools/build_shield_net_riscv.sh"
+    ;;
+  run-net)
+    [[ -f "$ROOT/build/ditshield-net-rv32.elf" ]] || "$ROOT/tools/build_shield_net_riscv.sh"
+    timeout 8 qemu-system-riscv32 -machine virt -nographic -bios none \
+      -global virtio-mmio.force-legacy=false \
+      -kernel "$ROOT/build/ditshield-net-rv32.elf" \
+      -netdev user,id=net0 -device virtio-net-device,netdev=net0 || true
+    ;;
+  build-sv32)
+    "$ROOT/tools/build_shield_sv32_riscv.sh"
+    ;;
+  run-sv32)
+    [[ -f "$ROOT/build/ditshield-sv32-rv32.elf" ]] || "$ROOT/tools/build_shield_sv32_riscv.sh"
+    timeout 6 qemu-system-riscv32 -machine virt -nographic -bios none -kernel "$ROOT/build/ditshield-sv32-rv32.elf" || true
+    ;;
+  crypto-rfc)
+    python3 "$ROOT/tools/ditshield_crypto_rfc.py"
+    ;;
+  bench)
+    "$ROOT/tools/bench_shield.sh"
+    ;;
   hunter)
     shift
     python3 "$ROOT/tools/ditshield_hunter.py" "$@"
     ;;
   info)
     cat <<'EOF'
-DitShield v0.2.0 (KB-scale bare-metal AI-guarded security & deception appliance)
+DitShield v0.3.0 (KB-scale bare-metal AI-guarded security & deception appliance)
 Language : pure Dit (7 modules: ds_policy, ds_anomaly, ds_honeypot, ds_net_guard, ds_decoy, ds_ephemeral, ds_ditp_gate)
-Tools    : test (50/50 assertions), build, run (QEMU RV32), hunter (offline threat hunter)
+Images   : ditshield-rv32.elf (11K), ditshield-net-rv32.elf (12.5K), ditshield-sv32-rv32.elf (7.9K)
+Tools    : test (50/50), crypto-rfc (FIPS/RFC), bench (FPR/TPR/ns), hunter (offline)
 Target   : RISC-V 32 (QEMU virt live-verified; physical silicon pending)
 License  : MIT OR Apache-2.0
 EOF
@@ -32,9 +56,12 @@ EOF
     cat <<'EOF'
 Usage: ./ditshield <command>
   test               Run 50/50 pure-Dit security, decoy, ephemeral & DITP gate assertions
-  build              Build bare-metal RV32 image (build/ditshield-rv32.elf)
-  run                Boot DitShield live in QEMU RISC-V 32
-  hunter [args...]   Run offline threat hunter telemetry analyzer (human-reviewed proposal)
+  crypto-rfc         Verify FIPS 180-4 SHA-256, RFC 4231 HMAC & TLS 1.3 HKDF vectors
+  bench              Run 200k-request FPR/TPR/latency micro-benchmark
+  build / run        Build/boot core DitShield RV32 image in QEMU
+  build-net / run-net   Build/boot live VirtIO-Net RX/TX packet filter in QEMU
+  build-sv32 / run-sv32 Build/boot per-session Sv32 U=1 isolation demo in QEMU
+  hunter [args...]   Run offline threat hunter telemetry analyzer (human-reviewed)
   info               Print DitShield summary
 EOF
     ;;
