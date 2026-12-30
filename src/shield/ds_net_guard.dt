@@ -1,0 +1,18 @@
+# DitShield / src/shield/ds_net_guard.dt
+# Pure-Dit edge packet guard: IPv4 validation, port-scan burst check, checksum fold
+# Function IDs: f30..f34
+
+# f30: ds_fold16(sum) -> folds 32-bit accumulator into 16-bit one's complement checksum
+f30 i>i S L1 + - 0 * / 0 #65536 #65536 / 0 #65536 S L2 ~ > 1 #65535 + - 1 * / 1 #65536 #65536 / 1 #65536 1 - #65535 2
+
+# f31: ds_ip_ok(ver_ihl, total_len) -> 1 if IPv4 version==4, IHL>=5, total_len>=20
+f31 ii>i ~ = / 0 #16 #4 ~ < - 0 * / 0 #16 #16 #5 #0 ~ < 1 #20 #0 #1 #0
+
+# f32: ds_scan_detect(unique_ports, window_ms) -> 1 if rapid port scan detected (>= 6 ports within 1000ms)
+f32 ii>i ~ < 0 #6 #0 ~ > 1 #1000 #0 #1
+
+# f33: ds_arp_spoof_check(known_mac, seen_mac, locked) -> 1 if ARP entry changed while locked (spoof!)
+f33 iii>i ~ = 2 #0 #0 ~ = 0 1 #0 #1
+
+# f34: ds_pkt_size_ok(pkt_len, mtu) -> 1 if 14 <= pkt_len <= mtu
+f34 ii>i ~ < 0 #14 #0 ~ > 0 1 #0 #1

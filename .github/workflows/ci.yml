@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  ditshield-ci:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout DitShield
+        uses: actions/checkout@v4
+        with:
+          path: DitShield
+
+      - name: Checkout Dit compiler
+        uses: actions/checkout@v4
+        with:
+          repository: ditlang/Dit
+          path: Dit
+
+      - name: Install toolchain
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq clang lld qemu-system-misc
+
+      - name: Run 32/32 pure-Dit security & honeypot assertions
+        working-directory: DitShield
+        run: ./ditshield test
+
+      - name: Build bare-metal RV32 image & verify live in QEMU
+        working-directory: DitShield
+        run: |
+          ./ditshield build
+          timeout 6 qemu-system-riscv32 -machine virt -nographic -bios none -kernel build/ditshield-rv32.elf | tee build/qemu.log || true
+          grep -q "HONEYPOT_DIVERT" build/qemu.log
+          grep -q "ATTACK_BLOCKED" build/qemu.log
+          grep -q "UMODE_SYSCALL_DENY" build/qemu.log
+          grep -q "DITSHIELD_READY" build/qemu.log

@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")" && pwd)"
+cmd="${1:-help}"
+
+case "$cmd" in
+  test)
+    "$ROOT/tools/test_shield.sh"
+    ;;
+  build)
+    "$ROOT/tools/build_shield_riscv.sh"
+    ;;
+  run)
+    [[ -f "$ROOT/build/ditshield-rv32.elf" ]] || "$ROOT/tools/build_shield_riscv.sh"
+    timeout 6 qemu-system-riscv32 -machine virt -nographic -bios none -kernel "$ROOT/build/ditshield-rv32.elf" || true
+    ;;
+  info)
+    cat <<'EOF'
+DitShield v0.1.0 (KB-scale bare-metal AI-guarded security & honeypot appliance)
+Language : pure Dit (4 modules: ds_policy, ds_anomaly, ds_honeypot, ds_net_guard)
+Target   : RISC-V 32 (QEMU virt live-verified; physical silicon pending)
+License  : MIT OR Apache-2.0
+EOF
+    ;;
+  help|*)
+    cat <<'EOF'
+Usage: ./ditshield <command>
+  test   Run 32/32 pure-Dit security & honeypot assertions
+  build  Build bare-metal RV32 image (build/ditshield-rv32.elf)
+  run    Boot DitShield live in QEMU RISC-V 32
+  info   Print DitShield summary
+EOF
+    ;;
+esac

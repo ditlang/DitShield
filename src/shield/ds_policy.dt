@@ -1,0 +1,20 @@
+# DitShield / src/shield/ds_policy.dt
+# Deterministic deny-by-default syscall, capability & port risk policy engine (pure Dit, no_std)
+# Function IDs: f1..f5
+
+# f1: ds_syscall_allow(syscall_id, ring_mode, cap_mask) -> 1 if allowed, 0 if denied
+# ring_mode: 0=user, 1=kernel. User mode blocks syscall_id >= 100 or negative IDs.
+f1 iii>i ~ < 0 #0 #0 ~ = 1 #1 #1 ~ = 1 #0 ~ < 0 #100 ~ > 2 #0 #1 #0 #0 #0
+
+# f2: ds_port_allow(port, allow_mask) -> 1 if service port is allowed by edge policy
+# Simplified edge allowlist: 80 (HTTP), 443 (HTTPS), 53 (DNS) when allow_mask > 0
+f2 ii>i ~ < 1 #1 #0 ~ = 0 #80 #1 ~ = 0 #443 #1 ~ = 0 #53 #1 #0
+
+# f3: ds_rate_ok(req_count, max_per_window) -> 1 if within rate limit else 0
+f3 ii>i ~ < 1 #1 #0 ~ < 0 #0 #0 ~ > 0 1 #0 #1
+
+# f4: ds_risk_level(blocked_calls, bad_pkts) -> 0=LOW, 1=ELEVATED, 2=CRITICAL
+f4 ii>i S L2 + * 0 #2 1 ~ < 2 #3 #0 ~ < 2 #8 #1 #2
+
+# f5: ds_policy_verdict(syscall_ok, risk_level) -> 0=ALLOW, 1=HONEYPOT, 2=DROP
+f5 ii>i ~ = 0 #0 #2 ~ = 1 #0 #0 ~ = 1 #1 #1 #2

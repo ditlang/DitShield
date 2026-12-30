@@ -1,0 +1,20 @@
+# DitShield / src/shield/ds_honeypot.dt
+# Pure-Dit kernel deception / honeypot sandbox state machine (no_std)
+# Diverts suspicious sessions into fake-success isolation while logging attacker fingerprints.
+# Layout (6 slots): [0]=active_traps, [1]=total_diverted, [2]=fake_replies, [3]=blocked_ips, [4]=max_traps, [5]=last_sig
+# Function IDs: f20..f24
+
+# f20: ds_hp_new(max_traps) -> allocates 6-slot honeypot controller
+f20 i>i S L1 ~ < 0 #1 #16 0 S L2 H#6 S [ 2 #0 S [ + 2 #1 #0 S [ + 2 #2 #0 S [ + 2 #3 #0 S [ + 2 #4 1 S [ + 2 #5 #0 2
+
+# f21: ds_hp_divert(hp, attacker_sig) -> diverts suspicious session into trap sandbox, returns 1 if trapped else 0
+f21 ii>i ~ < ] 0 ] + 0 #4 S [ 0 + ] 0 #1 S [ + 0 #1 + ] + 0 #1 #1 S [ + 0 #5 1 #1 #0
+
+# f22: ds_hp_fake_reply(hp, req_kind) -> returns fake-success code (200) and increments fake_replies
+f22 ii>i S [ + 0 #2 + ] + 0 #2 #1 #200
+
+# f23: ds_hp_block(hp) -> escalates repeat attacker to hard block counter
+f23 i>i S L1 + ] + 0 #3 #1 S [ + 0 #3 1 1
+
+# f24: ds_hp_diverted(hp) -> returns total diverted suspicious sessions
+f24 i>i ] + 0 #1
