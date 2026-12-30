@@ -1,0 +1,27 @@
+# DitShield / src/shield/ds_tcp_http.dt
+# Pure-Dit stateful TCP & HTTP/1.1 L4/L7 guard module (no_std)
+# Function IDs: f70..f74
+#
+# TCP flags bitmask: 1=FIN, 2=SYN, 4=RST, 8=PSH, 16=ACK (valid mask: 1..31)
+# TCP states: 0=CLOSED, 1=SYN_RCVD, 2=ESTABLISHED, 3=CLOSING, 9=INVALID
+
+# f70: ds_tcp_step(state, tcp_flags) -> next valid TCP state or 9 (INVALID)
+# Rejects NULL scan (0), reserved/unknown flags (>31, e.g. URG=32), SYN+FIN,
+# SYN+RST, RST+FIN, and FIN+PSH (Xmas-style) combinations.
+f70 ii>i ~ < 1 #1 #9 ~ > 1 #31 #9 S L2 & 1 #1 S L3 & 1 #2 S L4 & 1 #4 S L5 & 1 #8 S L6 & 1 #16 ~ ! * 3 2 #0 #9 ~ ! * 3 4 #0 #9 ~ ! * 4 2 #0 #9 ~ ! * 2 5 #0 #9 ~ = 0 #0 ~ = 1 #2 #1 ~ ! 4 #0 #0 #9 ~ = 0 #1 ~ ! 4 #0 #0 ~ = 1 #16 #2 ~ = 1 #2 #1 ~ = 1 #18 #1 ~ = 1 #1 #3 ~ = 1 #17 #3 #9 ~ = 0 #2 ~ ! 4 #0 #0 ~ ! 3 #0 #9 ~ ! 2 #0 #3 ~ ! 6 #0 #2 #9 ~ = 0 #3 ~ ! 4 #0 #0 ~ = 1 #16 #0 ~ = 1 #17 #0 ~ = 1 #1 #3 #9 #9
+
+# f71: ds_syn_flood(syn_count, ack_count, window_sec) -> 1 if suspicious SYN flood, else 0
+# Guards against negative/zero window_sec and i32 overflow (uses division, no shifts/multiplies).
+f71 iii>i ~ < 2 #1 #0 ~ < 0 #0 #0 ~ < 1 #0 #0 S L3 / 0 2 ~ > 3 #99 #1 ~ > 0 #49 ~ > 3 #19 ~ < 1 / 0 #4 #1 #0 #0 #0
+
+# f72: ds_http_req_ok(method_id, path_len, max_path_len) -> 1 if valid HTTP/1.1 request line
+# Allowed methods: 1=GET, 2=POST, 3=HEAD, 4=PUT, 5=DELETE, 6=OPTIONS
+f72 iii>i ~ < 0 #1 #0 ~ > 0 #6 #0 ~ < 2 #1 #0 ~ < 1 #1 #0 ~ > 1 2 #0 #1
+
+# f73: ds_http_body_ok(content_type, content_len, max_body_len) -> 1 if valid HTTP body framing
+# Rejects negative lengths, oversized bodies, negative content_type, and unknown content_type=0 with body.
+f73 iii>i ~ < 1 #0 #0 ~ < 2 #0 #0 ~ > 1 2 #0 ~ < 0 #0 #0 ~ > 1 #0 ~ = 0 #0 #0 #1 #1
+
+# f74: ds_tls_ch_ok(record_type, major_ver, minor_ver, record_len) -> 1 if valid TLS ClientHello header
+# Requires record_type==22 (Handshake), version 3.1..3.4, and 1 <= record_len <= 16384.
+f74 iiii>i ~ ! 0 #22 #0 ~ ! 1 #3 #0 ~ < 2 #1 #0 ~ > 2 #4 #0 ~ < 3 #1 #0 ~ > 3 #16384 #0 #1

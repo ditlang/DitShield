@@ -14,7 +14,7 @@ f2 ii>i ~ < 1 #1 #0 ~ = 0 #80 #1 ~ = 0 #443 #1 ~ = 0 #53 #1 #0
 f3 ii>i ~ < 1 #1 #0 ~ < 0 #0 #0 ~ > 0 1 #0 #1
 
 # f4: ds_risk_level(blocked_calls, bad_pkts) -> 0=LOW, 1=ELEVATED, 2=CRITICAL
-f4 ii>i S L2 + * 0 #2 1 ~ < 2 #3 #0 ~ < 2 #8 #1 #2
+f4 ii>i ~ < 0 #0 c4 #0 1 ~ < 1 #0 c4 0 #0 ~ > 0 #7 #2 ~ > 1 #7 #2 S L2 + * 0 #2 1 ~ < 2 #3 #0 ~ < 2 #8 #1 #2
 
 # f5: ds_policy_verdict(syscall_ok, risk_level) -> 0=ALLOW, 1=HONEYPOT, 2=DROP
 f5 ii>i ~ = 0 #0 #2 ~ = 1 #0 #0 ~ = 1 #1 #1 #2

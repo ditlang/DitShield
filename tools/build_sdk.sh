@@ -25,15 +25,20 @@ cat "$ROOT/src/shield/ds_policy.dt" \
     "$ROOT/src/shield/ds_decoy.dt" \
     "$ROOT/src/shield/ds_ephemeral.dt" \
     "$ROOT/src/shield/ds_ditp_gate.dt" \
+    "$ROOT/src/shield/ds_tcp_http.dt" \
   | grep -vE '^\s*(#|$)' > "$COMBINED"
 
 "$DITC" < "$COMBINED" > "$RAW_LL"
 
-# Keep only the pure-Dit runtime + dit_f* functions (exclude any standalone main)
+# Compile pure-Dit core + zero-dep native C99 crypto engine
+CRYPTO_OBJ="$OUT/ditshield_crypto.o"
 clang -O2 -fPIC -Wno-override-module -c -x ir "$RAW_LL" -o "$OBJ"
-ar rcs "$STATIC_LIB" "$OBJ"
-clang -shared -o "$SHARED_LIB" "$OBJ"
+clang -std=c99 -O2 -fPIC -Wall -Wextra -Werror -c "$ROOT/src/crypto/ditshield_crypto.c" -o "$CRYPTO_OBJ"
+rm -f "$STATIC_LIB"
+ar rcs "$STATIC_LIB" "$OBJ" "$CRYPTO_OBJ"
+clang -shared -o "$SHARED_LIB" "$OBJ" "$CRYPTO_OBJ"
 cp "$ROOT/sdk/c/ditshield_sdk.h" "$OUT/ditshield_sdk.h"
+cp "$ROOT/src/crypto/ditshield_crypto.h" "$OUT/ditshield_crypto.h"
 
 # Compile & run C SDK example against libditshield.a
 clang -O2 -pthread -I"$OUT" "$ROOT/sdk/c/example.c" "$STATIC_LIB" -o "$OUT/example_c"

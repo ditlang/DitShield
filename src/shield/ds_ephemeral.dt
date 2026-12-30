@@ -7,8 +7,8 @@
 # f50: ds_eph_new(max_reqs) -> allocates 5-slot ephemeral sandbox descriptor (clamps max_reqs < 1 to 1)
 f50 i>i S L1 ~ < 0 #1 #1 0 S L2 H#5 S [ 2 #0 S [ + 2 #1 #0 S [ + 2 #2 1 S [ + 2 #3 #0 S [ + 2 #4 #0 2
 
-# f51: ds_eph_exec(sb, bytes_written) -> executes 1 request if req_count < max_reqs, returns 1 else 0 (must wipe first)
-f51 ii>i ~ < ] + 0 #1 ] + 0 #2 S [ 0 #1 S [ + 0 #1 + ] + 0 #1 #1 S [ + 0 #3 + ] + 0 #3 1 #1 #0
+# f51: ds_eph_exec(sb, bytes_written) -> executes 1 request if bytes_written >= 0 and req_count < max_reqs, returns 1 else 0 (must wipe first)
+f51 ii>i ~ < 1 #0 #0 ~ < ] + 0 #1 ] + 0 #2 S [ 0 #1 S [ + 0 #1 + ] + 0 #1 #1 S [ + 0 #3 + ] + 0 #3 1 #1 #0
 
 # f52: ds_eph_wipe(sb) -> zeros active, req_count, and dirty_bytes, increments wipe_count, returns wipe_count
 f52 i>i S [ 0 #0 S [ + 0 #1 #0 S [ + 0 #3 #0 S L1 + ] + 0 #4 #1 S [ + 0 #4 1 1

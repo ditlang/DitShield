@@ -3,13 +3,13 @@
 # Function IDs: f30..f34
 
 # f30: ds_fold16(sum) -> folds 32-bit accumulator into 16-bit one's complement checksum
-f30 i>i S L1 + - 0 * / 0 #65536 #65536 / 0 #65536 S L2 ~ > 1 #65535 + - 1 * / 1 #65536 #65536 / 1 #65536 1 - #65535 2
+f30 i>i ~ < 0 #0 #0 S L1 + - 0 * / 0 #65536 #65536 / 0 #65536 S L2 ~ > 1 #65535 + - 1 * / 1 #65536 #65536 / 1 #65536 1 - #65535 2
 
-# f31: ds_ip_ok(ver_ihl, total_len) -> 1 if IPv4 version==4, IHL>=5, total_len>=20
-f31 ii>i ~ = / 0 #16 #4 ~ < - 0 * / 0 #16 #16 #5 #0 ~ < 1 #20 #0 #1 #0
+# f31: ds_ip_ok(ver_ihl, total_len) -> 1 if IPv4 version==4, IHL>=5, IHL*4<=total_len<=65535
+f31 ii>i S L2 & 0 #15 ~ = / 0 #16 #4 ~ < 2 #5 #0 ~ < 1 * 2 #4 #0 ~ > 1 #65535 #0 #1 #0
 
-# f32: ds_scan_detect(unique_ports, window_ms) -> 1 if rapid port scan detected (>= 6 ports within 1000ms)
-f32 ii>i ~ < 0 #6 #0 ~ > 1 #1000 #0 #1
+# f32: ds_scan_detect(unique_ports, window_ms) -> 1 if rapid port scan detected (>= 6 ports within 1..1000ms)
+f32 ii>i ~ < 1 #1 #0 ~ < 0 #6 #0 ~ > 1 #1000 #0 #1
 
 # f33: ds_arp_spoof_check(known_mac, seen_mac, locked) -> 1 if ARP entry changed while locked (spoof!)
 f33 iii>i ~ = 2 #0 #0 ~ = 0 1 #0 #1

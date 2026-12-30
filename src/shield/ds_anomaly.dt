@@ -8,13 +8,13 @@ f10 i>i ~ < 0 #0 #0 ~ > 0 #100 #100 0
 
 # f11: ds_score_events(bad_ecall, port_probes, net_burst, fails) -> weighted anomaly score 0..100
 # Weights: bad_ecall*25 + port_probes*10 + net_burst*5 + fails*15 (clamped to 100)
-f11 iiii>i S L4 + + + * 0 #25 * 1 #10 * 2 #5 * 3 #15 c10 4
+f11 iiii>i S L4 + + + * c10 0 #25 * c10 1 #10 * c10 2 #5 * c10 3 #15 c10 4
 
 # f12: ds_classify(score, warn_thresh, block_thresh) -> 0=NORMAL, 1=SUSPICIOUS(honeypot), 2=ATTACK(block)
-f12 iii>i ~ < 0 1 #0 ~ < 0 2 #1 #2
+f12 iii>i ~ < 0 #0 #0 ~ < 0 2 ~ < 0 1 #0 #1 #2
 
 # f13: ds_budget_ok(est_us, slack_us) -> 1 if micro-AI check fits within latency slack
 f13 ii>i ~ < 1 #1 #0 ~ < 0 #0 #0 ~ > 0 1 #0 #1
 
 # f14: ds_ewma(prev_score, new_score) -> smoothed score = (prev*3 + new) / 4
-f14 ii>i / + * 0 #3 1 #4
+f14 ii>i / + * c10 0 #3 c10 1 #4

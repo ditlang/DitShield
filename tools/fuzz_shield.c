@@ -486,7 +486,7 @@ int main(void) {
             if (op == 0 || op == 1) {
                 int32_t bw = rand_edge_or_i32();
                 int32_t res = dit_f51(sb, bw, 0, 0);
-                int32_t exp = (req_c[idx] < max_r[idx]) ? 1 : 0;
+                int32_t exp = (bw >= 0 && req_c[idx] < max_r[idx]) ? 1 : 0;
                 if (res != exp) hard_failures++;
                 if (exp) {
                     active[idx] = 1;
