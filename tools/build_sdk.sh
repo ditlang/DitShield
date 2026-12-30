@@ -26,6 +26,8 @@ cat "$ROOT/src/shield/ds_policy.dt" \
     "$ROOT/src/shield/ds_ephemeral.dt" \
     "$ROOT/src/shield/ds_ditp_gate.dt" \
     "$ROOT/src/shield/ds_tcp_http.dt" \
+    "$ROOT/src/shield/ds_crypto.dt" \
+    "$ROOT/src/shield/ds_sdk_core.dt" \
   | grep -vE '^\s*(#|$)' > "$COMBINED"
 
 "$DITC" < "$COMBINED" > "$RAW_LL"

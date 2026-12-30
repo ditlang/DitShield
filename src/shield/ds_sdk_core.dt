@@ -1,0 +1,40 @@
+# DitShield / src/shield/ds_sdk_core.dt
+# Pure-Dit SDK policy & state core (no_std)
+# Ports clamping, shadow mode (monitor_only), fail_open fallback, bounded window auto-reset,
+# and exact verdict/metric counters from sdk/c/ditshield_sdk.h into native Dit.
+#
+# State handle layout (D#10 dynamic vec):
+#   [0] monitor_only       (0=enforce, 1=shadow mode: return ALLOW, record would_verdict)
+#   [1] fail_open          (1=ALLOW on fallback, 0=DROP on fallback)
+#   [2] window_max         (0=disabled, >0=auto-reset window_reqs when window_reqs >= window_max)
+#   [3] total              (metric_id=0)
+#   [4] allow              (metric_id=1)
+#   [5] honeypot           (metric_id=2)
+#   [6] drop               (metric_id=3)
+#   [7] shadow_flagged     (metric_id=4)
+#   [8] window_reqs        (metric_id=5)
+#   [9] last_would_verdict (metric_id=6)
+#
+# Verdicts: 0=ALLOW, 1=HONEYPOT, 2=DROP
+# Function IDs: f100..f106 (reserved range f100..f114)
+
+# f100: ds_sdk_clamp(val, max_val) -> clamps i32 to [0, max_val]
+f100 ii>i ~ < 0 #0 #0 ~ > 0 1 1 0
+
+# f101: ds_sdk_new(monitor_only, fail_open, window_max) -> allocates D#10 SDK state handle
+f101 iii>i S L3 D#10 S G 3 ~ ! 0 #0 #1 #0 S G 3 ~ ! 1 #0 #1 #0 S G 3 ~ < 2 #0 #0 2 S G 3 #0 S G 3 #0 S G 3 #0 S G 3 #0 S G 3 #0 S G 3 #0 S G 3 #0 3
+
+# f102: ds_sdk_gate(handle, sc_ok, port_ok, rate_ok) -> 1 if all policy gates pass, else 0
+f102 iiii>i ~ = 1 #0 #0 ~ = 2 #0 #0 ~ = 3 #0 #0 #1
+
+# f103: ds_sdk_record(handle, raw_verdict) -> applies monitor_only, updates counters & window, returns effective verdict
+f103 ii>i S L2 ] + 0 #2 S L3 ~ = 1 #0 #0 ~ = 1 #1 #1 #2 S L4 ] + 2 #2 S L5 ] + 2 #8 S L5 ~ > 4 #0 ~ < 5 4 5 #0 5 S [ + 2 #8 + 5 #1 S [ + 2 #3 + ] + 2 #3 #1 S [ + 2 #9 3 S L6 ] + 2 #0 ~ ! 6 #0 ~ ! 3 #0 S [ + 2 #7 + ] + 2 #7 #1 S [ + 2 #4 + ] + 2 #4 #1 #0 S [ + 2 #4 + ] + 2 #4 #1 #0 ~ = 3 #0 S [ + 2 #4 + ] + 2 #4 #1 #0 ~ = 3 #1 S [ + 2 #5 + ] + 2 #5 #1 #1 S [ + 2 #6 + ] + 2 #6 #1 #2
+
+# f104: ds_sdk_metric(handle, metric_id) -> reads metric counter (0..6), 0 if out of range
+f104 ii>i ~ < 1 #0 #0 ~ > 1 #6 #0 ] + ] + 0 #2 + 1 #3
+
+# f105: ds_sdk_reset_window(handle) -> resets window_reqs to 0, returns 1
+f105 i>i S [ + ] + 0 #2 #8 #0 #1
+
+# f106: ds_sdk_fallback_verdict(handle) -> fail_open=1 -> 0 (ALLOW), fail_open=0 -> 2 (DROP)
+f106 i>i ~ ! ] + ] + 0 #2 #1 #0 #0 #2
