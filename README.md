@@ -17,7 +17,7 @@ DitShield is intentionally separated from [DitOS](https://github.com/ditlang/Dit
 - **No LLM in ring-0** — uses a deterministic fixed-point INT8 anomaly scorer (`42.64 ns/op` on host `x86_64` VM micro-benchmark) and **pre-compiled polymorphic decoys** instead of slow, prompt-injectable real-time code generation.
 - **Ephemeral-by-default sandboxes** — single-use execution state wiped clean after every untrusted request or AI agent action.
 - **Proof-carrying `'DITP'` gate** — enforces static `ditc` effects (`@i/@f/@t/@n`), RAM budget, and checksum **before** a single instruction executes.
-- **Readable end-to-end** — 7 tiny pure-Dit modules + clean RV32 assembly you can audit in an afternoon.
+- **Readable end-to-end** — 10 tiny pure-Dit modules + clean RV32 assembly you can audit in an afternoon.
 
 ---
 
@@ -53,6 +53,9 @@ Incoming Traffic / Untrusted API / AI Agent Action
 | [`src/shield/ds_decoy.dt`](src/shield/ds_decoy.dt) | `f40..f44` | Per-session rotating decoy template (`0..7`), tarpit delay (`50..400ms`), status codes |
 | [`src/shield/ds_ephemeral.dt`](src/shield/ds_ephemeral.dt) | `f50..f54` | Single-use sandbox lifecycle (`exec` → `wipe` → `clean`) with zero persistence |
 | [`src/shield/ds_ditp_gate.dt`](src/shield/ds_ditp_gate.dt) | `f60..f64` | Load-time `'DITP'` magic (`0x44495450`), `@i/@f/@t/@n` effect mask, RAM & CRC gate |
+| [`src/shield/ds_tcp_http.dt`](src/shield/ds_tcp_http.dt) | `f70..f74` | TCP state machine, SYN-flood detector, HTTP request/body & TLS ClientHello guard |
+| [`src/shield/ds_crypto.dt`](src/shield/ds_crypto.dt) | `f80..f90` | Pure-Dit FIPS 180-4 SHA-256 (64 rounds), `rotr32`, `K[0..63]`, constant-time eq |
+| [`src/shield/ds_sdk_core.dt`](src/shield/ds_sdk_core.dt) | `f100..f106` | Pure-Dit clamping, `monitor_only` shadow mode, `fail_open`, window reset & counters |
 
 ---
 
@@ -66,9 +69,12 @@ git clone https://github.com/ditlang/DitShield.git
 cd DitShield
 chmod +x ditshield tools/*.sh tools/ditshield_hunter.py tools/ditshield_crypto_rfc.py
 
-./ditshield test         # 50/50 pure-Dit assertions across all 7 modules
-./ditshield sdk          # builds C/C++ (.a/.so/.h) & Python SDKs + runs examples
-./ditshield crypto-rfc   # FIPS 180-4 SHA-256, RFC 4231 HMAC & RFC 8448 HKDF vectors
+./ditshield test             # 50/50 core assertions (ds_policy..ds_ditp_gate)
+./tools/test_tcp_http.sh     # 48/48 TCP/HTTP/TLS header assertions
+./tools/test_crypto_dit.sh   # 79/79 pure-Dit SHA-256 & RFC 4231 HMAC-SHA256 checks
+./tools/test_sdk_core.sh     # 46/46 pure-Dit SDK core assertions
+./ditshield sdk              # builds C/C++ (.a/.so/.h) + 8-thread stress test & Python SDK
+./ditshield crypto-rfc       # FIPS 180-4 SHA-256, RFC 4231 HMAC & RFC 8448 HKDF vectors
 ./ditshield bench        # 200,000-request FPR/TPR/latency micro-benchmark
 ./ditshield build        # builds build/ditshield-rv32.elf (~11 KB)
 ./ditshield run          # boots core appliance live in QEMU RV32
@@ -107,7 +113,7 @@ qemu-system-riscv32 -machine virt -nographic -bios none \
 > **Note:** `shield_net_start.S` currently implements live ARP + IPv4/ICMP filtering and honeypot diversion on QEMU SLIRP. Full stateful TCP/TLS proxy forwarding is on the roadmap below.
 
 ### Pattern 3 — Embeddable SDKs (C/C++, Python, Go, Rust, PHP, Ruby, Java, C#, Node/TS)
-Build once with `./ditshield sdk` to generate `build/sdk/ditshield_sdk.h`, `build/sdk/libditshield.a` (`11 KB`), and `build/sdk/libditshield.so` (`17 KB`). Every SDK shares sensible defaults and full overrides via `DitShieldConfig` (`warn_thresh`, `block_thresh`, `max_rate_per_window`, `max_traps`, `max_reqs_per_sandbox`, `port_allow_mask`, `allowed_effects`, `mem_limit_kb`, `decoy_seed`, `enable_honeypot`).
+Build once with `./ditshield sdk` to generate `build/sdk/ditshield_sdk.h`, `build/sdk/ditshield_crypto.h`, `build/sdk/libditshield.a` (`29 KB`), and `build/sdk/libditshield.so` (`30 KB`). Includes thread-safe `pthread_mutex_t` locking, `monitor_only` shadow mode, `fail_open`, `window_max_requests` auto-reset, `ditshield_metrics_json()`, and native C99 SHA-256/HMAC/HKDF. Every SDK shares sensible defaults and full overrides via `DitShieldConfig` (`warn_thresh`, `block_thresh`, `max_rate_per_window`, `max_traps`, `max_reqs_per_sandbox`, `port_allow_mask`, `allowed_effects`, `mem_limit_kb`, `decoy_seed`, `enable_honeypot`).
 
 | Language | Path | Mechanism | Run Example |
 |---|---|---|---|
@@ -197,18 +203,19 @@ Never let an LLM mutate kernel code in real time. Feed sanitized telemetry logs 
 ## Honest Maturity & Roadmap (Want to Contribute?)
 
 **Live-verified today (QEMU RV32 & host VM):**
-- 7 pure-Dit modules (`50/50` assertions in `./ditshield test`)
+- 10 pure-Dit modules (**`223/223` assertions**: `50` core, `48` `ds_tcp_http`, `79` `ds_crypto` SHA-256/HMAC, `46` `ds_sdk_core`)
+- **`2,600,583`** fuzz/property checks (`0` hard fails, `0` edge-case findings after fixing `F1..F8`)
+- Hardened SDK (`monitor_only` shadow mode, `fail_open`, `pthread_mutex_t`, `8×25k` concurrent test) + native C99 crypto (`13/13` RFC checks)
 - Bare-metal `ALLOW` / `HONEYPOT_DIVERT` / `ATTACK_BLOCKED` / `U-mode` `ecall` deny (`DITSHIELD_READY`)
 - Live `virtio-net` v2 RX/TX ARP + ICMP `PING_REPLY 10.0.2.2` filtering (`SHIELD_NET_READY`)
 - Per-session Sv32 `U=1` page-table isolation (`SHIELD_SV32_ISOLATION_VERIFIED`)
-- Clean-room FIPS 180-4 SHA-256, RFC 4231 HMAC-SHA256 & RFC 8448 HKDF vectors (`./ditshield crypto-rfc`)
-- Offline threat hunter producing human-reviewed JSON proposals (`./ditshield hunter`)
+- Release packaging (`tools/build_release.sh` + `SHA256SUMS.txt`) & policy validator (`tools/validate_policy.py`)
+- Cross-compiled board bring-up ELFs (`boards/`: ESP32-C3 RV32IMC `9.8K`, VisionFive 2 RV64GC `6.0K` — not yet flashed on silicon)
 
 **Great open areas for contributors:**
-- [ ] Stateful TCP proxy / HTTP/1.1 reverse-proxy forwarding on `virtio-net`
-- [ ] Port RFC-verified SHA-256 / HMAC / AEAD into pure-Dit/ASM (once `ditc` gains native `<<`/`>>`)
-- [ ] Real-world traffic replay benchmark for honest non-synthetic FPR/p99 latency
-- [ ] Physical hardware bring-up (RP2040 / ESP32-C3 / VisionFive 2 / Raspberry Pi)
+- [ ] Stateful TCP socket reassembly & TLS termination on `virtio-net`
+- [ ] Real-world production PCAP replay benchmark for non-synthetic FPR/p99 latency
+- [ ] Physical hardware flashing & soak test (ESP32-C3 / RP2040 / VisionFive 2)
 
 ---
 
@@ -219,9 +226,12 @@ Never let an LLM mutate kernel code in real time. Feed sanitized telemetry logs 
 - [`docs/PROOF_CARRYING_DITP.md`](docs/PROOF_CARRYING_DITP.md)
 - [`docs/OFFLINE_THREAT_HUNTER.md`](docs/OFFLINE_THREAT_HUNTER.md)
 - [`docs/CRYPTO_RFC_VECTORS.md`](docs/CRYPTO_RFC_VECTORS.md)
+- [`docs/TCP_HTTP_GUARD.md`](docs/TCP_HTTP_GUARD.md)
 - [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md)
 - [`docs/REAL_TRAFFIC_BENCH.md`](docs/REAL_TRAFFIC_BENCH.md)
+- [`docs/HTTP_PROXY_BENCH.md`](docs/HTTP_PROXY_BENCH.md)
 - [`docs/PRODUCTION_CHECKLIST.md`](docs/PRODUCTION_CHECKLIST.md)
+- [`boards/README.md`](boards/README.md)
 
 ## Ditlang Ecosystem
 
